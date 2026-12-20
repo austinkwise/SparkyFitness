@@ -442,7 +442,7 @@ function formatDraftNotice(details) {
     ...blockerLines({ requiredActions, failedRuns, threads, validationUrl, prUrl }),
     '**How to resubmit:** fix the items above, then click **Ready for review** on this PR. ' +
       'PR Checks, CI tests and the review bots run again after you resubmit. ' +
-      'Draft PRs with no new commits for 7 days are closed automatically.',
+      'Draft PRs get 7 days from conversion before they are closed automatically.',
   ].join('\n');
 }
 

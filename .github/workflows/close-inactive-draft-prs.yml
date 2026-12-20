@@ -44,7 +44,7 @@ jobs:
             }
 
             const noticeBody = [
-              '> ℹ️ **Draft PR Notice:** This draft PR will be automatically closed after **7 days of inactivity** (measured from the latest commit).',
+              '> ℹ️ **Draft PR Notice:** This draft PR will be automatically closed after **7 days of inactivity** (measured from the latest commit, or from the automated draft conversion).',
               '> Repository maintainers can comment `/keep-draft` to keep it open indefinitely (or `/allow-close` to re-enable auto-closure).',
             ].join('\n');
 
@@ -122,6 +122,24 @@ jobs:
                   per_page: 100,
                 });
                 comments.sort((a, b) => a.id - b.id);
+
+                // PRs converted to draft by pr-followup get the full 7-day window
+                // from the conversion, even when the last commit is older.
+                const followupDraftTime = comments
+                  .filter(
+                    (comment) =>
+                      (comment.user?.login || '').toLowerCase() === 'github-actions[bot]' &&
+                      String(comment.body || '').includes('<!-- pr-hygiene-draft')
+                  )
+                  .reduce((latest, comment) => {
+                    const time = new Date(comment.created_at || 0).getTime();
+                    return Number.isFinite(time) ? Math.max(latest, time) : latest;
+                  }, 0);
+                if (followupDraftTime && now - followupDraftTime < SEVEN_DAYS_MS) {
+                  const daysAgo = ((now - followupDraftTime) / (1000 * 60 * 60 * 24)).toFixed(1);
+                  console.log(`PR #${pr.number} was converted to draft by pr-followup ${daysAgo} days ago (< 7 days). Keeping open.`);
+                  continue;
+                }
 
                 let isExcluded = false;
                 for (const comment of comments) {

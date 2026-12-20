@@ -1194,3 +1194,116 @@ test('the workflow script reads dry_run and calls runFollowup', async () => {
   assert.deepEqual(failures, []);
   assert.match(getSummary(), /Dry run/);
 });
+
+test('a run name with backticks, brackets and @ stays inert in bot comments', async () => {
+  const pr = makePr();
+  const result = await run({
+    pulls: [pr],
+    comments: { 42: [validationComment(['**[MANDATORY]** Check the box.'])] },
+    runs: [
+      failedRun({
+        name: 'CI `x` ](https://evil.example) @maintainer &commat;user',
+      }),
+    ],
+  });
+  assert.equal(result.calls.comments.length, 1);
+  const body = result.calls.comments[0].body;
+  assert.ok(body.includes('CI \\`x\\`'));
+  assert.ok(!body.includes('@maintainer'));
+  assert.ok(!body.includes('](https://evil.example)'));
+  assert.ok(!body.includes('&commat;'));
+  assert.doesNotMatch(body, /\[CI `x` \]\(https:\/\/evil\.example\)/);
+});
+
+test('dry run reports nothing drafted when blockers clear before conversion', async () => {
+  const pr = makePr({ updated_at: ago(26) });
+  const validation = validationComment([], {
+    updated_at: ago(25),
+    created_at: ago(30),
+  });
+  let threadReads = 0;
+  const result = await run(
+    {
+      pulls: [pr],
+      comments: { 42: [validation] },
+      commitDates: { abc123: ago(26) },
+      threads: () => (++threadReads === 1 ? [thread()] : []),
+    },
+    { dryRun: true },
+  );
+  assert.equal(result.calls.comments.length, 0);
+  assert.equal(result.calls.drafts.length, 0);
+  assert.equal(result.calls.statuses.length, 0);
+  assert.deepEqual(result.results.drafted, []);
+  assert.deepEqual(result.results.reminders, []);
+  assert.ok(result.info.some((line) => /blockers cleared/.test(line)));
+});
+
+test('PRs converted to draft by follow-up get a 7-day window before auto-close', async () => {
+  const closeWorkflow = load(
+    readFileSync(resolve(__dirname, '../workflows/close-inactive-draft-prs.yml'), 'utf8'),
+  );
+  const script = closeWorkflow.jobs['close-drafts'].steps[0].with.script;
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  const runClose = new AsyncFunction('github', 'context', 'core', script);
+  const daysAgo = (days) =>
+    new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  const runCase = async (comments) => {
+    const closed = [];
+    const list = async () => ({});
+    const listComments = async () => ({});
+    const github = {
+      paginate: async (method) => {
+        if (method === github.rest.pulls.list) {
+          return [
+            {
+              number: 42,
+              draft: true,
+              state: 'open',
+              head: { sha: 'oldsha' },
+            },
+          ];
+        }
+        if (method === github.rest.issues.listComments) return comments;
+        throw new Error('Unexpected paginate call');
+      },
+      rest: {
+        pulls: {
+          list,
+          get: async () => ({ data: { draft: true, state: 'open' } }),
+          update: async (params) => {
+            closed.push(params);
+            return { data: {} };
+          },
+        },
+        repos: {
+          getCommit: async () => ({
+            data: { commit: { committer: { date: daysAgo(10) } } },
+          }),
+        },
+        issues: {
+          listComments,
+          createComment: async () => ({ data: {} }),
+        },
+      },
+    };
+    const core = {
+      setFailed: (message) => {
+        throw new Error(message);
+      },
+    };
+    await runClose(github, { repo: { owner: 'owner', repo: 'repo' } }, core);
+    return closed;
+  };
+  const followupDraft = (createdAt) => ({
+    id: 1,
+    user: { login: 'github-actions[bot]', type: 'Bot' },
+    body: '<!-- pr-hygiene-draft key=abc -->\nDraft notice',
+    created_at: createdAt,
+    author_association: 'NONE',
+  });
+
+  assert.equal((await runCase([followupDraft(daysAgo(2))])).length, 0);
+  assert.equal((await runCase([followupDraft(daysAgo(8))])).length, 1);
+  assert.equal((await runCase([])).length, 1);
+});

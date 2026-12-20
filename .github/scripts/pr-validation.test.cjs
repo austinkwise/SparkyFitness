@@ -231,6 +231,38 @@ test('changed file names cannot break out of their code span', async () => {
   assert.doesNotMatch(result.summary, /a`x/);
 });
 
+test('file names with backticks, brackets and @ stay inert in comments', async () => {
+  const badMigration = '20261101000000_a`x](evil.example)@user';
+  const migrations = await run({
+    files: [migration(badMigration), migration('20261101000100_b')],
+  });
+  assert.equal(migrations.failures.length, 1);
+  const migrationLine = migrations.summary
+    .split('\n')
+    .find((line) => line.includes('Only one SQL migration'));
+  assert.ok(migrationLine);
+  assert.ok(
+    migrationLine.includes(
+      "`SparkyFitnessServer/db/migrations/20261101000000_a'x](evil.example)@user.sql`",
+    ),
+  );
+  assert.ok(!migrationLine.includes('a`x'));
+
+  const localeFile =
+    'SparkyFitnessFrontend/public/locales/fr/`x](evil.example)@user.json';
+  const locale = await run({ files: [{ filename: localeFile }] });
+  const localeLine = locale.summary
+    .split('\n')
+    .find((line) => line.includes('Non-English locale files modified'));
+  assert.ok(localeLine);
+  assert.ok(
+    localeLine.includes(
+      "`SparkyFitnessFrontend/public/locales/fr/'x](evil.example)@user.json`",
+    ),
+  );
+  assert.ok(!localeLine.includes('fr/`x'));
+});
+
 test('one migration passes, and a deleted migration does not count', async () => {
   const second = migration('20261101000100_b');
   const removed = { ...second, status: 'removed' };
