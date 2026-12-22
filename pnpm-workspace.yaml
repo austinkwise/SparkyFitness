@@ -39,6 +39,8 @@ onlyBuiltDependencies:
   - vue-demi
 
 overrides:
+  "unzipper@<0.12.5": "0.12.5"
+  "uuid@<11.1.1": "11.1.1"
   # Patched versions for the fork's open Dependabot advisories.
   "mongodb@<7.9.0": "7.9.0"
   "dompurify@<3.5.0": "3.5.0"
