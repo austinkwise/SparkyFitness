@@ -39,6 +39,7 @@ onlyBuiltDependencies:
   - vue-demi
 
 overrides:
+  "ua-parser-js@>=0.1.0 <0.7.42": "0.7.42"
   "axios@>=1.0.0 <1.22.0": "1.22.0"
   "hono@<4.13.26": "4.13.26"
   "react-native-svg>css-select": "7.0.0"
